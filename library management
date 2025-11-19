@@ -1,0 +1,261 @@
+import mysql.connector
+from datetime import datetime
+
+# ----------------- Database Connection -----------------
+con = mysql.connector.connect(
+    host="localhost",
+    user="root",    
+    password="Manager@123",     
+    database="librarydb"
+)
+
+cur = con.cursor()
+
+# Create tables
+cur.execute("""
+CREATE TABLE IF NOT EXISTS books (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(255),
+    author VARCHAR(255),
+    status VARCHAR(50)
+)
+""")
+
+cur.execute("""
+CREATE TABLE IF NOT EXISTS issued (
+    issue_id INT AUTO_INCREMENT PRIMARY KEY,
+    book_id INT,
+    student_name VARCHAR(255),
+    issue_date VARCHAR(50),
+    return_date VARCHAR(50)
+)
+""")
+
+con.commit()
+
+
+# ----------------- Functions -----------------
+
+def add_book():
+    title = input("Enter book title: ")
+    author = input("Enter book author: ")
+
+    cur.execute("INSERT INTO books(title, author, status) VALUES (%s, %s, %s)",
+                (title, author, "Available"))
+    con.commit()
+    print("\nBook added.\n")
+
+
+def view_books():
+    cur.execute("SELECT * FROM books")
+    rows = cur.fetchall()
+
+    print("\n--- All Books ---")
+    for r in rows:
+        print(f"ID: {r[0]}, Title: {r[1]}, Author: {r[2]}, Status: {r[3]}")
+    print()
+
+
+def issue_book():
+    book_id = input("Enter book ID to issue: ")
+    student = input("Enter student name: ")
+
+    # Check book availability
+    cur.execute("SELECT status FROM books WHERE id=%s", (book_id,))
+    result = cur.fetchone()
+
+    if not result:
+        print("Book not found.\n")
+        return
+
+    if result[0] == "Issued":
+        print("Book is already issued.\n")
+        return
+
+    # Issue the book
+    date = datetime.now().strftime("%Y-%m-%d")
+
+    cur.execute("""
+        INSERT INTO issued(book_id, student_name, issue_date, return_date)
+        VALUES (%s, %s, %s, %s)
+    """, (book_id, student, date, "Not Returned"))
+
+    cur.execute("UPDATE books SET status='Issued' WHERE id=%s", (book_id,))
+    con.commit()
+
+    print("\nBook issued.\n")
+
+
+def return_book():
+    book_id = input("Enter book ID to return: ")
+
+    # Check if book was issued
+    cur.execute("""
+        SELECT issue_id FROM issued
+        WHERE book_id=%s AND return_date='Not Returned'
+    """, (book_id,))
+    result = cur.fetchone()
+
+    if not result:
+        print("This book is not issued.\n")
+        return
+
+    return_date = datetime.now().strftime("%Y-%m-%d")
+
+    # Update return
+    cur.execute("""
+        UPDATE issued SET return_date=%s WHERE issue_id=%s
+    """, (return_date, result[0]))
+
+    cur.execute("UPDATE books SET status='Available' WHERE id=%s", (book_id,))
+    con.commit()
+
+    print("\nBook returned.\n")
+
+
+def search_book():
+    print("\nSearch by:")
+    print("1. Book ID")
+    print("2. Title")
+    print("3. Author")
+    choice = input("Enter option: ")
+
+    if choice == "1":
+        book_id = input("Enter Book ID: ")
+        cur.execute("SELECT * FROM books WHERE id=%s", (book_id,))
+    elif choice == "2":
+        title = input("Enter title: ")
+        cur.execute("SELECT * FROM books WHERE title LIKE %s", ("%"+title+"%",))
+    elif choice == "3":
+        author = input("Enter author: ")
+        cur.execute("SELECT * FROM books WHERE author LIKE %s", ("%"+author+"%",))
+    else:
+        print("Invalid option.\n")
+        return
+
+    rows = cur.fetchall()
+    print("\n--- Search Results ---")
+    if rows:
+        for r in rows:
+            print(f"ID: {r[0]}, Title: {r[1]}, Author: {r[2]}, Status: {r[3]}")
+    else:
+        print("No book found.")
+
+    print()
+
+def delete_book():
+    book_id = input("Enter Book ID to delete: ")
+
+    # Check if book exists
+    cur.execute("SELECT status FROM books WHERE id=%s", (book_id,))
+    result = cur.fetchone()
+
+    if not result:
+        print("Book not found.\n")
+        return
+
+    if result[0] == "Issued":
+        print("Cannot delete. Book is currently issued.\n")
+        return
+
+    cur.execute("DELETE FROM books WHERE id=%s", (book_id,))
+    con.commit()
+
+    print("Book deleted.\n")
+
+
+def update_book():
+    book_id = input("Enter Book ID: ")
+
+    # Check if exists
+    cur.execute("SELECT * FROM books WHERE id=%s", (book_id,))
+    result = cur.fetchone()
+
+    if not result:
+        print("Book not found.\n")
+        return
+
+    print("\nWhat do you want to update?")
+    print("1. Title")
+    print("2. Author")
+
+    ch = input("Enter choice: ")
+
+    if ch == "1":
+        new_title = input("Enter new title: ")
+        cur.execute("UPDATE books SET title=%s WHERE id=%s",
+                    (new_title, book_id))
+    elif ch == "2":
+        new_author = input("Enter new author: ")
+        cur.execute("UPDATE books SET author=%s WHERE id=%s",
+                    (new_author, book_id))
+    else:
+        print("Invalid choice.\n")
+        return
+
+    con.commit()
+    print("Book updated.\n")
+    
+def view_issued_books():
+    cur.execute("""
+        SELECT i.issue_id, b.title, b.author, i.student_name, i.issue_date, i.return_date
+        FROM issued i
+        INNER JOIN books b ON i.book_id = b.id
+    """)
+
+    rows = cur.fetchall()
+
+    print("\n--- Issued Books ---")
+    if rows:
+        for r in rows:
+            print(f"Issue ID: {r[0]}, Title: {r[1]}, Author: {r[2]}, "
+                  f"Student: {r[3]}, Issued: {r[4]}, Returned: {r[5]}")
+    else:
+        print("No issued books found.")
+
+    print()
+
+
+
+# ----------------- Main Menu -----------------
+
+def menu():
+    while True:
+        print("------ Library Management ------")
+        print("1. Add Book")
+        print("2. View Books")
+        print("3. Issue Book")
+        print("4. Return Book")
+        print("5. Search Book")
+        print("6. Delete Book")
+        print("7. Update Book")
+        print("8. View Issued Books")
+        print("9. Exit.")
+
+
+        ch = input("Enter choice: ")
+
+        if ch == "1":
+            add_book()
+        elif ch == "2":
+            view_books()
+        elif ch == "3":
+            issue_book()
+        elif ch == "4":
+            return_book()
+        elif ch == "5":
+            search_book()
+        elif ch == "6":
+            delete_book()
+        elif ch == "7":
+            update_book()
+        elif ch == "8":
+            view_issued_books()
+        elif ch=="9":
+            break
+        else:
+            print("invalid Choice")
+
+
+
+menu()
